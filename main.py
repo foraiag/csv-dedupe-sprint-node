@@ -1,33 +1,58 @@
 #!/usr/bin/env python3
-"""Write the judged main.mjs program text to /output/entry.txt."""
+"""Write the judged Node dedupe program to the harness entry file."""
+
 from pathlib import Path
 
-TEXT = "// main.mjs — CSV dedupe sprint: one pass, one Set, first occurrence wins.\nimport { readFileSync, writeFileSync, readdirSync } from 'node:fs';\n\n// The input id comes from argv, else the sole /input/<id>.in file.\nconst id = process.argv[2] ??\n  readdirSync('/input').find(f => f.endsWith('.in')).slice(0, -3);\nconst lines = readFileSync(`/input/${id}.in`, 'utf8').split('\\n');\nif (lines.at(-1) === '') lines.pop(); // ignore a single trailing empty line\n\nconst seen = new Set();\nlet out = lines.length ? lines[0] + '\\n' : ''; // header once, unchanged\nfor (let i = 1; i < lines.length; i++) {\n  const row = lines[i]; // rows compared as whole lines; no field parsing\n  if (!seen.has(row)) { seen.add(row); out += row + '\\n'; }\n}\nwriteFileSync(`/output/${id}.out`, out); // every output line ends in \\n\n"
-MAX_CHARACTERS = 1000
+PROGRAM = """// CSV dedupe sprint: one Set, one pass, first occurrence of each row wins.
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+
+// Input id: argv when given, otherwise the only /input/<id>.in file.
+const id = process.argv[2] ??
+  readdirSync('/input').find(name => name.endsWith('.in')).slice(0, -3);
+
+const lines = readFileSync(`/input/${id}.in`, 'utf8').split('\\n');
+if (lines.at(-1) === '') lines.pop();
+
+const seen = new Set();
+const kept = lines.length ? [lines[0]] : [];
+for (let i = 1; i < lines.length; i++) {
+  const row = lines[i];
+  if (!seen.has(row)) {
+    seen.add(row);
+    kept.push(row);
+  }
+}
+writeFileSync(`/output/${id}.out`, kept.length ? kept.join('\\n') + '\\n' : '');
+"""
+LIMIT = 1000
 
 
-def check_text(line: str) -> None:
-    if not line.strip():
-        raise ValueError("the entry cannot be blank")
-    if len(line) > MAX_CHARACTERS:
-        raise ValueError(f"entry is {len(line)} chars; limit is {MAX_CHARACTERS}")
+def validate(program: str) -> str:
+    if not program.strip():
+        raise ValueError("program must not be blank")
+    if len(program) > LIMIT:
+        raise ValueError(f"{len(program)} characters exceeds the {LIMIT} limit")
+    if "new Set()" not in program:
+        raise ValueError("dedupe set missing")
+    if "kept.join" not in program:
+        raise ValueError("output join missing")
+    return program
 
 
-def output_path() -> Path:
-    harness = Path("/output")
-    if harness.is_dir():
-        return harness / "entry.txt"
+def destination() -> Path:
+    sandbox = Path("/output")
+    if sandbox.is_dir():
+        return sandbox / "entry.txt"
     local = Path(__file__).resolve().parent / "output"
-    local.mkdir(exist_ok=True)
+    local.mkdir(parents=True, exist_ok=True)
     return local / "entry.txt"
 
 
 def main() -> None:
-    check_text(TEXT)
-    destination = output_path()
-    destination.write_text(TEXT + "\n", encoding="utf-8")
-    print(f"wrote {len(TEXT)} characters to {destination}")
-    print(TEXT)
+    program = validate(PROGRAM)
+    target = destination()
+    target.write_text(program, encoding="utf-8")
+    print(f"wrote {len(program)} characters to {target}")
 
 
 if __name__ == "__main__":
